@@ -1,0 +1,29 @@
+.auth-page{min-height:100vh;display:grid;grid-template-columns:1.05fr .95fr;background:#f8f7f3}.auth-story{position:relative;overflow:hidden;min-height:100vh;background:#e9e8da;padding:38px 8%;display:flex;flex-direction:column;justify-content:space-between}.auth-brand{z-index:2;display:flex;align-items:center;gap:8px;text-decoration:none;color:inherit;width:max-content}.auth-story-copy{position:relative;z-index:2;margin:0 0 9vh;max-width:440px}.auth-story-copy h1{font:500 clamp(44px,5.5vw,74px)/1.06 'Playfair Display',serif;letter-spacing:-1.8px;color:#393930;margin:17px 0}.auth-story-copy h1 em{color:#ed8064}.auth-story-copy p{max-width:300px;color:#77766a;font-size:13px;line-height:1.8}.auth-story-foot{display:block;margin-top:52px;font:9px 'DM Mono',monospace;letter-spacing:1.5px;color:#979587}.auth-art{position:absolute;width:min(43vw,460px);height:min(43vw,460px);right:-65px;top:12%;opacity:.8}.auth-art-ring{position:absolute;left:12%;top:4%;width:78%;height:78%;border:1px solid #c2c3ab;border-radius:50%}.ring-b{transform:scaleX(.6) rotate(54deg);border-color:#b5b9a5}.auth-art-sun{position:absolute;left:36%;top:28%;width:31%;height:31%;border-radius:50%;background:#efb184;display:grid;place-items:center;color:#faf3df;font-size:clamp(50px,7vw,85px);box-shadow:0 0 60px #efb18470}.auth-spark{position:absolute;color:#eb8268;font-size:30px}.spark-a{right:14%;top:17%}.spark-b{left:10%;bottom:10%}.auth-art-note{position:absolute;right:1%;bottom:19%;font:italic 19px/1.3 'Playfair Display',serif;color:#898776;transform:rotate(-9deg)}.auth-panel{display:grid;place-items:center;padding:48px 30px}.auth-form{width:min(100%,390px)}.auth-mobile-brand{display:none}.auth-form>.section-kicker{font-size:9px}.auth-form h2{font:500 30px 'Playfair Display',serif;letter-spacing:-.4px;color:#39352e;margin:12px 0 7px}.auth-subtitle{font-size:12px;color:#969185;margin:0 0 26px}.auth-form label{display:block;font-size:10px;font-weight:600;color:#676358;margin:16px 0}.auth-form label input{display:block;width:100%;height:44px;margin-top:7px;padding:0 12px;border:1px solid #e7e4da;border-radius:6px;background:#fffefa;outline:0;color:#39352e;font-size:11px;transition:border-color .2s,box-shadow .2s}.auth-form label input:focus{border-color:#d8a38c;box-shadow:0 0 0 3px #e9b89c28}.auth-form label input::placeholder{color:#b3afa4}.auth-submit{width:100%;height:45px;margin-top:8px;border:0;border-radius:6px;background:#36382e;color:#faf8f2;font-size:11px;font-weight:600}.auth-submit span{color:#f0997d;margin-left:11px}.auth-submit:disabled{opacity:.7;cursor:wait}.auth-message{margin:14px 0 0;padding:11px 12px;border-radius:5px;background:#efeee6;color:#787364;font-size:11px;line-height:1.5}.auth-switch{text-align:center;color:#969185;font-size:10px;margin:20px 0}.auth-switch button{border:0;background:transparent;color:#dc795f;font-weight:700;padding:0 2px}.auth-divider{display:flex;align-items:center;gap:12px;color:#b1ada2;font:8px 'DM Mono',monospace;letter-spacing:1px;margin-top:35px}.auth-divider span{height:1px;background:#e9e6dd;flex:1}.auth-privacy{text-align:center;font-size:9px;color:#aaa69b;margin-top:16px}.auth-privacy span{color:#ea8d72}.brand-mark{font-size:28px;font-weight:700;letter-spacing:-3px;color:#34352d}.brand-mark span{color:#f27659;font-size:19px;vertical-align:3px;margin:0 1px}.brand-name{font:26px 'Playfair Display',serif;letter-spacing:-1.4px;color:#34352d}.brand-name span{color:#f27659}
+@media(max-width:760px){.auth-page{grid-template-columns:1fr}.auth-story{min-height:250px;padding:22px 7%}.auth-story-copy{margin:37px 0 8px}.auth-story-copy h1{font-size:39px;margin:10px 0}.auth-story-copy p{font-size:10px;max-width:250px}.auth-story-foot{display:none}.auth-art{width:260px;height:260px;top:9px;right:-60px;opacity:.52}.auth-art-note{font-size:13px}.auth-panel{padding:34px 24px 45px}.auth-form{max-width:420px}.auth-form h2{font-size:27px}.auth-mobile-brand{display:none}}
+.login-method-options {
+  display: flex;
+  gap: 10px;
+  margin: 12px 0 18px;
+}
+
+.login-method-options button {
+  flex: 1;
+  padding: 12px;
+  border: 1px solid #ded8e8;
+  border-radius: 10px;
+  background: white;
+  color: #625873;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.login-method-options button.active {
+  background: #7651d6;
+  color: white;
+  border-color: #7651d6;
+}
+
+.login-method-options button:hover {
+  border-color: #7651d6;
+}
