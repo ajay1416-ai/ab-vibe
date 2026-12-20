@@ -1,0 +1,62 @@
+/* =====================================================================
+   A❤️B VIBE — MOTION UTILITIES & HEART BURST
+   Cleaned to harmonize with the dark luxury design tokens.
+   ===================================================================== */
+
+.ai-caret {
+  display: inline-block;
+  width: 2px;
+  height: 0.95em;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--accent-cyan);
+  animation: ai-blink 0.95s steps(2, start) infinite;
+}
+
+@keyframes ai-blink {
+  to { visibility: hidden; }
+}
+
+.ai-burst {
+  position: fixed;
+  width: 0;
+  height: 0;
+  z-index: 9999;
+  pointer-events: none;
+}
+
+.ai-burst span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: var(--size, 16px);
+  line-height: 1;
+  opacity: 0;
+  filter: drop-shadow(0 0 8px rgba(244, 63, 142, 0.6));
+  animation: ai-burst-fly 0.9s var(--ease-out) forwards;
+}
+
+@keyframes ai-burst-fly {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.3) rotate(0deg);
+  }
+  28% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.18) rotate(var(--rot));
+  }
+}
+
+.ai-reveal {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-caret,
+  .ai-burst span {
+    animation: none !important;
+  }
+}
