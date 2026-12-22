@@ -15,6 +15,7 @@ import {
   PlaySquare,
   Plus,
   Search,
+  Settings,
   Sparkles,
   Sun,
   User,
@@ -37,6 +38,7 @@ import ExploreView from './components/social/ExploreView.jsx'
 import ReelsView from './components/social/ReelsView.jsx'
 import MessagesView from './components/social/MessagesView.jsx'
 import NotificationsView from './components/social/NotificationsView.jsx'
+import SettingsView from './components/social/SettingsView.jsx'
 import StoryViewer from './components/social/StoryViewer.jsx'
 import PostModal from './components/social/PostModal.jsx'
 import CallOverlay from './components/social/CallOverlay.jsx'
@@ -65,6 +67,7 @@ const NAV_ITEMS = [
   { id: 'Notifications', label: 'Notifications', icon: Bell },
   { id: 'Messages', label: 'Messages', icon: MessageSquare },
   { id: 'Profile', label: 'Profile', icon: User },
+  { id: 'Settings', label: 'Settings', icon: Settings },
 ]
 
 function App() {
@@ -200,6 +203,8 @@ function App() {
   const typingTimeoutRef = useRef(null)
   const mediaRecorderRef = useRef(null)
   const audioChunksRef = useRef([])
+  const likeRequestsRef = useRef(new Set())
+  const notificationIdsRef = useRef(new Set())
 
   // VOICE & VIDEO CALL STATES
   const [callStatus, setCallStatus] = useState('idle')
@@ -282,6 +287,49 @@ function App() {
       supabase.removeChannel(channel)
     }
   }, [session?.user?.id, selectedChat?.id])
+const cleanupCall = useCallback(() => {
+  peerConnectionRef.current?.close()
+  peerConnectionRef.current = null
+
+  localStreamRef.current?.getTracks().forEach((track) => track.stop())
+  localStreamRef.current = null
+
+  setLocalStream(null)
+  setRemoteStream(null)
+  setIncomingCall(null)
+  setCallType(null)
+  setCallStatus('idle')
+  setIsMuted(false)
+  setIsCameraOff(false)
+
+  pendingIceCandidatesRef.current = []
+}, [])
+
+  // GLOBAL INCOMING CALL LISTENER
+  useEffect(() => {
+    const myId = session?.user?.id
+    if (!myId) return undefined
+
+    const inboxChannel = supabase
+      .channel(`call-inbox-${myId}`, {
+        config: { broadcast: { self: false } },
+      })
+      .on('broadcast', { event: 'incoming-call' }, ({ payload }) => {
+        if (!payload || payload.user_id === myId) return
+
+        const caller = suggestedUsers.find(
+          (person) => person.id === payload.user_id
+        )
+
+        setSelectedChat(caller || { id: payload.user_id })
+        setIncomingCall(payload)
+      })
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(inboxChannel)
+    }
+  }, [session?.user?.id, suggestedUsers])
 
   // VOICE & VIDEO CALL SIGNALING CHANNEL
   useEffect(() => {
@@ -299,18 +347,16 @@ function App() {
         if (payload.user_id !== myId) setIncomingCall(payload)
       })
       .on('broadcast', { event: 'call-ended' }, ({ payload }) => {
-        if (payload.user_id !== myId) {
-          setCallStatus('idle')
-          setIncomingCall(null)
-        }
-      })
-      .on('broadcast', { event: 'call-rejected' }, ({ payload }) => {
-        if (payload.user_id !== myId) {
-          setCallStatus('idle')
-          setIncomingCall(null)
-          showNotice('Call was declined.')
-        }
-      })
+  if (payload.user_id !== myId) {
+    cleanupCall()
+  }
+})
+.on('broadcast', { event: 'call-rejected' }, ({ payload }) => {
+  if (payload.user_id !== myId) {
+    cleanupCall()
+    showNotice('Call was declined.')
+  }
+})
       .on('broadcast', { event: 'call-accepted' }, async ({ payload }) => {
         if (payload.user_id === myId) return
         const peer = peerConnectionRef.current
@@ -386,7 +432,7 @@ function App() {
       callChannelRef.current = null
       supabase.removeChannel(channel)
     }
-  }, [session?.user?.id, selectedChat?.id, showNotice])
+   }, [session?.user?.id, selectedChat?.id, showNotice, cleanupCall])
 
   // LOAD PROFILE, POSTS & LIKES
   useEffect(() => {
@@ -542,8 +588,9 @@ function App() {
         actorUsername: peopleMap[item.actor_id]?.username || 'friend',
         actorAvatar: peopleMap[item.actor_id]?.avatar_url || null,
       }))
-      setNotifications(formatted)
-      setUnreadCount(rows.filter((item) => !item.is_read).length)
+     notificationIdsRef.current = new Set(rows.map((item) => item.id))
+setNotifications(formatted)
+setUnreadCount(rows.filter((item) => !item.is_read).length)
     }
     loadNotifications()
   }, [session?.user?.id, showNotice])
@@ -707,22 +754,62 @@ function App() {
     }
   }
 
-  const deletePost = async (postId) => {
-    if (!session?.user?.id) return
-    if (!window.confirm('Delete this post permanently?')) return
-    const { error } = await supabase
-      .from('posts')
-      .delete()
-      .eq('id', postId)
-      .eq('user_id', session.user.id)
-    if (error) {
-      showNotice('Could not delete post: ' + error.message)
+
+const deletePost = async (postId) => {
+  if (!session?.user?.id) return
+  if (!window.confirm('Delete this post permanently?')) return
+
+  const post = posts.find((item) => item.id === postId)
+  let mediaPath = null
+
+  // Extract only this user's file from the post-media bucket.
+  if (post?.image_url) {
+    try {
+      const url = new URL(post.image_url)
+      const marker = '/storage/v1/object/public/post-media/'
+
+      if (url.pathname.includes(marker)) {
+        const path = decodeURIComponent(url.pathname.split(marker)[1])
+        if (path.startsWith(`${session.user.id}/`)) {
+          mediaPath = path
+        }
+      }
+    } catch (error) {
+      console.error('Post media URL parsing error:', error)
+    }
+  }
+
+  const { error } = await supabase
+    .from('posts')
+    .delete()
+    .eq('id', postId)
+    .eq('user_id', session.user.id)
+
+  if (error) {
+    showNotice('Could not delete post: ' + error.message)
+    return
+  }
+
+  setPosts((old) => old.filter((p) => p.id !== postId))
+  if (modalPost?.id === postId) setModalPost(null)
+
+  if (mediaPath) {
+    const { error: storageError } = await supabase.storage
+      .from('post-media')
+      .remove([mediaPath])
+
+    if (storageError) {
+      console.error('Post media cleanup error:', storageError)
+      showNotice('Post deleted, but its media could not be removed.')
       return
     }
-    setPosts((old) => old.filter((p) => p.id !== postId))
-    if (modalPost?.id === postId) setModalPost(null)
-    showNotice('Post deleted.')
   }
+
+  showNotice('Post deleted.')
+}
+
+   
+
 
   const createNotification = async ({ recipientId, type, postId = null }) => {
     if (!session?.user?.id || recipientId === session.user.id) return
@@ -823,7 +910,10 @@ function App() {
 
   // Optimistic like toggle with Supabase persistence & rollback
   const toggleLike = async (id) => {
-    if (!session?.user?.id) return
+  if (!session?.user?.id) return
+
+  if (likeRequestsRef.current.has(id)) return
+  likeRequestsRef.current.add(id)
     const isLiked = liked.includes(id)
     const delta = isLiked ? -1 : 1
 
@@ -863,7 +953,9 @@ function App() {
       setModalPost((old) =>
         old?.id === id ? { ...old, likes: Math.max(0, old.likes - delta) } : old
       )
-      showNotice('Like failed: ' + error.message)
+           showNotice('Like failed: ' + error.message)
+    } finally {
+      likeRequestsRef.current.delete(id)
     }
   }
 
@@ -915,20 +1007,35 @@ function App() {
   }
 
   const markNotificationRead = async (notificationId) => {
-    const { error } = await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .eq('id', notificationId)
-      .eq('recipient_id', session.user.id)
-    if (error) {
-      showNotice('Could not mark notification as read.')
-      return
-    }
-    setNotifications((old) =>
-      old.map((item) => (item.id === notificationId ? { ...item, is_read: true } : item))
-    )
-    setUnreadCount((old) => Math.max(0, old - 1))
+  const notification = notifications.find(
+    (item) => item.id === notificationId
+  )
+
+  if (!notification || notification.is_read || !session?.user?.id) return
+
+  const { error } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('id', notificationId)
+    .eq('recipient_id', session.user.id)
+    .eq('is_read', false)
+
+  if (error) {
+    showNotice('Could not mark notification as read.')
+    return
   }
+
+  setNotifications((old) =>
+    old.map((item) =>
+      item.id === notificationId
+        ? { ...item, is_read: true }
+        : item
+    )
+  )
+
+  setUnreadCount((old) => Math.max(0, old - 1))
+}
+    
 
   const markAllNotificationsRead = async () => {
     if (!session?.user?.id) return
@@ -962,16 +1069,27 @@ function App() {
       showNotice('Messages loading error: ' + error.message)
       return
     }
-
-    await supabase
+    const { error: readError } = await supabase
       .from('direct_messages')
       .update({ is_read: true })
       .eq('sender_id', userId)
       .eq('receiver_id', myId)
       .eq('is_read', false)
 
-    const rows = data || []
+    if (readError) {
+      console.error('Message read update error:', readError)
+    }
+
+    const rows = (data || []).map((message) =>
+      !readError &&
+      message.sender_id === userId &&
+      message.receiver_id === myId
+        ? { ...message, is_read: true }
+        : message
+    )
+
     setMessages(rows)
+  
 
     const messageIds = rows.map((m) => m.id)
     if (messageIds.length > 0) {
@@ -1095,26 +1213,73 @@ function App() {
     }
   }
 
-  const deleteMessage = async (messageId) => {
-    if (!session?.user?.id) return
-    if (!window.confirm('Unsend this message?')) return
-    const { data, error } = await supabase
-      .from('direct_messages')
-      .delete()
-      .eq('id', messageId)
-      .eq('sender_id', session.user.id)
-      .select()
-    if (error) {
-      showNotice('Message delete failed: ' + error.message)
-      return
-    }
-    if (!data || data.length === 0) {
-      showNotice('Message could not be deleted.')
-      return
-    }
-    setMessages((old) => old.filter((m) => m.id !== messageId))
-    showNotice('Message unsent.')
+  
+const deleteMessage = async (messageId) => {
+  if (!session?.user?.id) return
+  if (!window.confirm('Unsend this message?')) return
+
+  const { data, error } = await supabase
+    .from('direct_messages')
+    .delete()
+    .eq('id', messageId)
+    .eq('sender_id', session.user.id)
+    .select()
+
+  if (error) {
+    showNotice('Message delete failed: ' + error.message)
+    return
   }
+
+  if (!data || data.length === 0) {
+    showNotice('Message could not be deleted.')
+    return
+  }
+
+  const deletedMessage = data[0]
+  let bucket = null
+  let filePath = null
+
+  if (deletedMessage.message_type === 'image') {
+    bucket = 'chat-images'
+  } else if (deletedMessage.message_type === 'voice') {
+    bucket = 'voice-messages'
+  }
+
+  if (bucket && deletedMessage.content) {
+    try {
+      const url = new URL(deletedMessage.content)
+      const marker = `/storage/v1/object/public/${bucket}/`
+
+      if (url.pathname.includes(marker)) {
+        const path = decodeURIComponent(
+          url.pathname.split(marker)[1]
+        )
+
+        if (path.startsWith(`${session.user.id}/`)) {
+          filePath = path
+        }
+      }
+    } catch (error) {
+      console.error('Message media URL parsing error:', error)
+    }
+  }
+
+  setMessages((old) => old.filter((m) => m.id !== messageId))
+
+  if (bucket && filePath) {
+    const { error: storageError } = await supabase.storage
+      .from(bucket)
+      .remove([filePath])
+
+    if (storageError) {
+      console.error('Message media cleanup error:', storageError)
+      showNotice('Message unsent, but its media could not be removed.')
+      return
+    }
+  }
+
+  showNotice('Message unsent.')
+}
 
   const sendVoiceMessage = async (audioBlob) => {
     if (!selectedChat || !session?.user?.id) return
@@ -1122,8 +1287,10 @@ function App() {
       showNotice('Voice message must be smaller than 10 MB.')
       return
     }
-    setSendingVoice(true)
+        setSendingVoice(true)
+    let uploadedPath = null
     try {
+
       const ext = audioBlob.type.includes('ogg')
         ? 'ogg'
         : audioBlob.type.includes('mp4')
@@ -1134,6 +1301,7 @@ function App() {
         .from('voice-messages')
         .upload(filePath, audioBlob, { contentType: audioBlob.type || 'audio/webm', upsert: false })
       if (uploadError) throw uploadError
+            uploadedPath = filePath
       const { data: urlData } = supabase.storage.from('voice-messages').getPublicUrl(filePath)
       const { error: insertError } = await supabase.from('direct_messages').insert({
         sender_id: session.user.id,
@@ -1144,6 +1312,9 @@ function App() {
       if (insertError) throw insertError
       await loadMessages(selectedChat.id)
     } catch (error) {
+      if (uploadedPath) {
+        await supabase.storage.from('voice-messages').remove([uploadedPath])
+      }
       showNotice('Voice sending failed: ' + error.message)
     } finally {
       setSendingVoice(false)
@@ -1179,26 +1350,51 @@ function App() {
   }
 
   // WEBRTC CALLS
-  const createPeerConnection = () => {
-    const peer = new RTCPeerConnection({
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-    })
-    peer.onicecandidate = (event) => {
-      if (event.candidate && callChannelRef.current) {
-        callChannelRef.current.send({
-          type: 'broadcast',
-          event: 'ice-candidate',
-          payload: { candidate: event.candidate, user_id: session.user.id },
-        })
-      }
-    }
-    peer.ontrack = (event) => setRemoteStream(event.streams[0])
-    peer.onconnectionstatechange = () => {
-      if (peer.connectionState === 'connected') setCallStatus('connected')
-    }
-    peerConnectionRef.current = peer
-    return peer
+  
+const createPeerConnection = async () => {
+  const domain = import.meta.env.VITE_METERED_APP_DOMAIN
+  const apiKey = import.meta.env.VITE_METERED_TURN_API_KEY
+
+  if (!domain || !apiKey) {
+    throw new Error('TURN server is not configured. Check your .env file.')
   }
+
+  const response = await fetch(
+    `https://${domain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(apiKey)}`
+  )
+
+  if (!response.ok) {
+    throw new Error('Unable to load TURN server configuration.')
+  }
+
+  const iceServers = await response.json()
+
+  if (!Array.isArray(iceServers) || iceServers.length === 0) {
+    throw new Error('Invalid TURN server configuration.')
+  }
+
+  const peer = new RTCPeerConnection({ iceServers })
+
+  peer.onicecandidate = (event) => {
+    if (event.candidate && callChannelRef.current) {
+      callChannelRef.current.send({
+        type: 'broadcast',
+        event: 'ice-candidate',
+        payload: { candidate: event.candidate, user_id: session.user.id },
+      })
+    }
+  }
+
+  peer.ontrack = (event) => setRemoteStream(event.streams[0])
+
+  peer.onconnectionstatechange = () => {
+    if (peer.connectionState === 'connected') setCallStatus('connected')
+  }
+
+  peerConnectionRef.current = peer
+  return peer
+}
+
 
   const startCall = async (type) => {
     try {
@@ -1212,15 +1408,15 @@ function App() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: type === 'video' })
       localStreamRef.current = stream
       setLocalStream(stream)
-      const peer = createPeerConnection()
+      const peer = await createPeerConnection()
       stream.getTracks().forEach((track) => peer.addTrack(track, stream))
       await callChannelRef.current.send({
         type: 'broadcast',
         event: 'incoming-call',
         payload: { user_id: session.user.id, call_type: type },
       })
-    } catch (error) {
-      setCallStatus('idle')
+      } catch (error) {
+      cleanupCall()
       showNotice(error.message || 'Unable to start call.')
     }
   }
@@ -1235,7 +1431,7 @@ function App() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: type === 'video' })
       localStreamRef.current = stream
       setLocalStream(stream)
-      const peer = createPeerConnection()
+      const peer = await createPeerConnection()
       stream.getTracks().forEach((track) => peer.addTrack(track, stream))
       await callChannelRef.current.send({
         type: 'broadcast',
@@ -1243,26 +1439,13 @@ function App() {
         payload: { user_id: session.user.id },
       })
       setIncomingCall(null)
-    } catch (error) {
-      setCallStatus('idle')
+      } catch (error) {
+      cleanupCall()
       showNotice(error.message || 'Unable to accept call.')
     }
   }
 
-  const cleanupCall = () => {
-    peerConnectionRef.current?.close()
-    peerConnectionRef.current = null
-    localStreamRef.current?.getTracks().forEach((t) => t.stop())
-    localStreamRef.current = null
-    setLocalStream(null)
-    setRemoteStream(null)
-    setIncomingCall(null)
-    setCallType(null)
-    setCallStatus('idle')
-    setIsMuted(false)
-    setIsCameraOff(false)
-    pendingIceCandidatesRef.current = []
-  }
+ 
 
   const rejectCall = async () => {
     await callChannelRef.current?.send({
@@ -1333,20 +1516,23 @@ function App() {
             .eq('id', row.actor_id)
             .maybeSingle()
 
-          setNotifications((old) =>
-            old.some((item) => item.id === row.id)
-              ? old
-              : [
-                  {
-                    ...row,
-                    actorName: actor?.full_name || actor?.username || 'Someone',
-                    actorUsername: actor?.username || 'friend',
-                    actorAvatar: actor?.avatar_url || null,
-                  },
-                  ...old,
-                ]
-          )
-          setUnreadCount((old) => old + 1)
+         if (notificationIdsRef.current.has(row.id)) return
+
+notificationIdsRef.current.add(row.id)
+
+setNotifications((old) => [
+  {
+    ...row,
+    actorName: actor?.full_name || actor?.username || 'Someone',
+    actorUsername: actor?.username || 'friend',
+    actorAvatar: actor?.avatar_url || null,
+  },
+  ...old,
+])
+
+if (!row.is_read) {
+  setUnreadCount((old) => old + 1)
+}
         }
       )
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'posts' }, async (payload) => {
@@ -1588,7 +1774,7 @@ function App() {
             <div className="topbar-right">
               <span className="live-pill" title="Members online right now">
                 <i className="live-pill-dot" />
-                {Math.max(onlineUsers.length, 1)} online
+                {onlineUsers.length} online
               </span>
 
               <div className="search-wrap">
@@ -1642,6 +1828,15 @@ function App() {
           {/* View Switcher with Smooth Transitions */}
           <ErrorBoundary>
             <AnimatePresence mode="wait">
+            {active === 'Settings' && (
+  <SettingsView
+    key="settings"
+    theme={theme}
+    onToggleTheme={toggleTheme}
+    onLogout={handleLogout}
+    profile={profile}
+  />
+)}
               {active === 'Messages' && (
                 <MessagesView
                   key="messages"
