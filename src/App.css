@@ -783,8 +783,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  z-index: 5;
 }
-
 .post-author-btn {
   display: flex;
   align-items: center;
@@ -2471,5 +2471,36 @@
   }
   .topbar-right {
     gap: 7px;
+  }
+}
+/* Mobile post menu visibility fix */
+@media (max-width: 768px) {
+  .post-header {
+    position: relative;
+    z-index: 50;
+    overflow: visible;
+  }
+
+  .post-menu-wrap {
+    position: relative;
+    z-index: 60;
+    flex-shrink: 0;
+  }
+
+  .post-dropdown {
+    position: absolute;
+    top: 42px;
+    right: 0;
+    z-index: 999;
+    min-width: 180px;
+    background: var(--bg-surface-strong);
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .post-dropdown button {
+    min-height: 44px;
+    font-size: 14px;
   }
 }
